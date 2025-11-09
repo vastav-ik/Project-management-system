@@ -1,0 +1,19 @@
+{
+    "name": "projmanagement",
+    "version": "1.0.0",
+    "description": "This is a project management system",
+    "keywords": [
+        "API",
+        "Backend"
+    ],
+    "license": "ISC",
+    "author": "Vastav Gupta",
+    "type": "module",
+    "main": "index.js",
+    "scripts": {
+        "dev": "nodemon index.js"
+    },
+    "devDependencies": {
+        "prettier": "3.6.2"
+    }
+}
