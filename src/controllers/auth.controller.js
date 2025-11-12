@@ -1,10 +1,8 @@
-import { User } from "../models/user.model";
-import { ApiError } from "../errors/api.error";
-import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
-import { asyncHandler } from "../utilities/asynchandler";
-import { emailVerification, sendEmail } from "../utilities/mail";
-import { ApiResponse } from "../utilities/apiresponse";
+import { User } from "../models/user.model.js";
+import { ApiError } from "../utilities/Api-error.js";
+import { asyncHandler } from "../utilities/asynchandler.js";
+import { emailVerification, sendEmail } from "../utilities/mail.js";
+import { ApiResponse } from "../utilities/apiresponse.js";
 
 const generateAccessAndRefreshToken = async (userID) => {
     try {
@@ -41,7 +39,7 @@ const registerUser = asyncHandler(async (req, res) => {
     });
 
     const { unhashedToken, hashedToken, tokenExpiry } =
-        userSchema.methods.generateTemporaryToken();
+        user.generateTemporaryToken();
 
     user.emailVerificationToken = hashedToken;
     user.emailVerificationExpiry = tokenExpiry;

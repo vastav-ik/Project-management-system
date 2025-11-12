@@ -1,5 +1,4 @@
 import Mailgen from "mailgen";
-import { act } from "react";
 import nodemailer from "nodemailer";
 
 const sendEmail = async (options) => {
