@@ -4,6 +4,8 @@ import { asyncHandler } from "../utilities/asynchandler.js";
 import { emailVerification, sendEmail } from "../utilities/mail.js";
 import { ApiResponse } from "../utilities/apiresponse.js";
 
+import jwt from "jsonwebtoken";
+
 const generateAccessAndRefreshToken = async (userID) => {
     try {
         const user = await User.findById(userID);
@@ -146,4 +148,264 @@ const logoutUser = asyncHandler(async (req, res) => {
         .json(new ApiResponse(200, {}, "User Logged out"));
 });
 
-export { registerUser, login, logoutUser };
+const getCurrentUser = asyncHandler(async (req, res) => {
+    return res
+        .status(200)
+        .json(
+            new ApiResponse(200, req.user, "Current user fetched successfully"),
+        );
+});
+const verifyEmail = asyncHandler(async (req, res) => {
+    const { verificationToken } = req.params;
+
+    if (!verificationToken) {
+        throw new ApiError(400, "Verification token is required");
+    }
+    let hashedToken = crypto
+        .createHash("sha256")
+        .update(verificationToken)
+        .digest("hex");
+
+    const user = await User.findOne({
+        emailVerificationToken: hashedToken,
+        emailVerificationExpiry: { $gt: Date.now() },
+    });
+
+    if (!user) {
+        throw new ApiError(400, "Invalid verification token");
+    }
+
+    user.isEmailVerified = true;
+    user.emailVerificationToken = undefined;
+    user.emailVerificationExpiry = undefined;
+
+    await user.save({ validateBeforeSave: false });
+
+    return res.status(200).json(
+        new ApiResponse(
+            200,
+            {
+                isEmailVerified: user.isEmailVerified,
+            },
+            "Email verified successfully",
+        ),
+    );
+});
+
+const resendEmailVerification = asyncHandler(async (req, res) => {
+    const user = await User.findById(req.user._id);
+
+    if (!user) {
+        throw new ApiError(404, "User does not exist");
+    }
+
+    if (user.isEmailVerified) {
+        throw new ApiError(409, "Email is already verified");
+    }
+
+    const unhashedToken = crypto.randomBytes(32).toString("hex");
+    const hashedToken = crypto
+        .createHash("sha256")
+        .update(unhashedToken)
+        .digest("hex");
+
+    const tokenExpiry = Date.now() + 20 * 60 * 1000; // 20 min
+
+    user.emailVerificationToken = hashedToken;
+    user.emailVerificationExpiry = tokenExpiry;
+
+    await user.save({ validateBeforeSave: false });
+
+    resendEmailVerification(user.email, unhashedToken);
+
+    return res
+        .status(200)
+        .json(
+            new ApiResponse(
+                200,
+                {},
+                "Verification link has been sent to your email",
+            ),
+        );
+});
+
+const refreshAccessToken = asyncHandler(async (req, res) => {
+    const incomingRefreshToken =
+        req.cookies?.refreshToken || req.body?.refreshToken;
+
+    if (!incomingRefreshToken) {
+        throw new ApiError(401, "Refresh token is required");
+    }
+
+    try {
+        const decodedToken = jwt.verify(
+            incomingRefreshToken,
+            process.env.REFRESH_TOKEN_SECRET,
+        );
+
+        const user = await User.findById(decodedToken?._id).select(
+            "-password -refreshToken -emailVerificationToken -emailVerificationExpiry",
+        );
+
+        if (!user) {
+            throw new ApiError(401, "Invalid refresh token");
+        }
+        if (user.refreshToken !== incomingRefreshToken) {
+            throw new ApiError(401, "Refresh token is expired");
+        }
+
+        const options = {
+            httpOnly: true,
+            secure: true,
+        };
+        const { accessToken, refreshToken } =
+            await generateAccessAndRefreshToken(user._id);
+
+        user.refreshToken = newRefreshToken;
+        await user.save({ validateBeforeSave: false });
+
+        return res
+            .status(200)
+            .cookie("accessToken", accessToken, options)
+            .cookie("refreshToken", refreshToken, options)
+            .json(
+                new ApiResponse(
+                    200,
+                    {
+                        accessToken,
+                        refreshToken,
+                    },
+                    "Access token refreshed successfully",
+                ),
+            );
+    } catch (error) {
+        if (error.name === "TokenExpiredError") {
+            throw new ApiError(401, "Refresh token is expired");
+        } else {
+            throw new ApiError(401, "Invalid refresh token");
+        }
+    }
+});
+
+const forgotPassRequest = asyncHandler(async (req, res) => {
+    const { email } = req.body;
+
+    await User.findOne({ email }).then((user) => {
+        if (!user) {
+            throw new ApiError(404, "User not found");
+        }
+        const { unhashedToken, hashedToken, tokenExpiry } =
+            user.generateTemporaryToken();
+
+        user.passwordResetToken = hashedToken;
+        user.passwordResetExpiry = tokenExpiry;
+
+        sendEmail({
+            email,
+            subject: "Password Reset",
+            mailgenContent: {
+                body: {
+                    name: user.name,
+                    intro: "You have requested to reset your password. Click the button below to reset it.",
+                    action: {
+                        instructions: "To reset your password, click here:",
+                        button: {
+                            color: "#22BC66",
+                            text: "Reset your password",
+                            link: `${req.protocol}://${req.get("host")}/api/v1/users/verify-email${unhashedToken}`,
+                        },
+                    },
+                    outro: "Need help, or have questions? Just reply to this email, we'd love to help.",
+                },
+            },
+        });
+    });
+
+    return res
+        .status(200)
+        .json(
+            new ApiResponse(
+                200,
+                {},
+                "Verification link has been sent to your email",
+            ),
+        );
+});
+
+const resetForgotPassword = asyncHandler(async (req, res) => {
+    const { resetToken } = req.params;
+    const { newPassword } = req.body;
+
+    let hashedToken;
+    try {
+        hashedToken = crypto
+            .createHash("sha256")
+            .update(resetToken)
+            .digest("hex");
+    } catch (error) {
+        throw new ApiError(400, "Invalid reset token");
+    }
+
+    await User.findOne({
+        forgotPassToken: hashedToken,
+        forgotPassExpiry: { $gt: Date.now() },
+    }).then((user) => {
+        if (!user) {
+            throw new ApiError(489, "Invalid reset token");
+        }
+        if (user.forgotPassExpiry < Date.now()) {
+            throw new ApiError(400, "Reset token is expired");
+        }
+
+        user.password = newPassword;
+        user.forgotPassToken = null;
+        user.forgotPassExpiry = null;
+
+        user.save().then(() => {
+            return res
+                .status(200)
+                .json(
+                    new ApiResponse(
+                        200,
+                        {},
+                        "Password has been reset successfully",
+                    ),
+                );
+        });
+    });
+});
+
+const changeCurrentPassword = asyncHandler(async (req, res) => {
+    const { currentPassword, newPassword } = req.body;
+    const { _id } = req.user;
+
+    await User.findById(_id).then(async (user) => {
+        if (user.isPassCorrect(currentPassword)) {
+            user.password = newPassword;
+            await user.save();
+            return res
+                .status(200)
+                .json(
+                    new ApiResponse(
+                        200,
+                        {},
+                        "Password has been changed successfully",
+                    ),
+                );
+        }
+        throw new ApiError(400, "Current password is incorrect");
+    });
+});
+
+export {
+    registerUser,
+    login,
+    logoutUser,
+    getCurrentUser,
+    verifyEmail,
+    resendEmailVerification,
+    refreshAccessToken,
+    forgotPassRequest,
+    resetForgotPassword,
+    changeCurrentPassword,
+};
