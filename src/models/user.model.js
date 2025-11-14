@@ -2,6 +2,7 @@ import mongoose, { Schema } from "mongoose";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+
 const userSchema = new Schema(
     {
         Avatar: {
@@ -25,7 +26,7 @@ const userSchema = new Schema(
         email: {
             type: String,
             required: true,
-            Unique: true,
+            unique: true,
             trim: true,
         },
         fullName: {
@@ -66,6 +67,7 @@ userSchema.pre("save", async function (next) {
     this.password = await bcrypt.hash(this.password, 10);
     next();
 });
+
 userSchema.methods.isPassCorrect = async function (enteredPassword) {
     return await bcrypt.compare(enteredPassword, this.password);
 };
@@ -111,4 +113,4 @@ userSchema.methods.generateTemporaryToken = function () {
     };
 };
 
-export const User = mongoose.model(User, userSchema);
+export const User = mongoose.model("User", userSchema);
