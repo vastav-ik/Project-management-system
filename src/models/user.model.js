@@ -66,8 +66,8 @@ userSchema.pre("save", async function (next) {
     this.password = await bcrypt.hash(this.password, 10);
     next();
 });
-userSchema.methods.isPassCorrect = async function (password) {
-    return await password.compare(password, this.password);
+userSchema.methods.isPassCorrect = async function (enteredPassword) {
+    return await bcrypt.compare(enteredPassword, this.password);
 };
 
 userSchema.methods.generateAccessToken = function () {
@@ -102,8 +102,13 @@ userSchema.methods.generateTemporaryToken = function () {
         .update(unhashedToken)
         .digest("hex");
 
-    const tokenExpiry = Date.now() + 20 * 60 * 1000;
-    return (unhashedToken, hashedToken, tokenExpiry);
+    const tokenExpiry = Date.now() + 20 * 60 * 1000; // 20 min
+
+    return {
+        unhashedToken,
+        hashedToken,
+        tokenExpiry,
+    };
 };
 
 export const User = mongoose.model("User", userSchema);

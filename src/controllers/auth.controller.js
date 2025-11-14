@@ -27,6 +27,7 @@ const registerUser = asyncHandler(async (req, res) => {
     const exsitingUser = await User.findOne({
         $or: [{ username }, { email }],
     });
+
     if (exsitingUser) {
         throw new ApiError(409, "Username or the email already exists");
     }
@@ -47,7 +48,7 @@ const registerUser = asyncHandler(async (req, res) => {
     await user.save({ validateBeforeSave: false });
 
     await sendEmail({
-        email: user?.email,
+        email: user.email,
         subject: "Please Verify your Email",
         mailgenContent: emailVerification(
             user.username,
@@ -58,12 +59,14 @@ const registerUser = asyncHandler(async (req, res) => {
     const createdUser = await User.findById(user._id).select(
         "-password -refreshToken -emailVerificationToken -emailVerificatonExpiry",
     );
+
     if (!createdUser) {
         throw new ApiError(
             500,
             "Something went wrong while registering the user",
         );
     }
+
     return res
         .status(201)
         .json(
@@ -75,4 +78,49 @@ const registerUser = asyncHandler(async (req, res) => {
         );
 });
 
-export { registerUser };
+const login = asyncHandler(async (req, res) => {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+        throw new ApiError(400, "Email and password are required");
+    }
+
+    // FIXED: Model name MUST be capital U
+    const user = await User.findOne({ email });
+
+    if (!user) {
+        throw new ApiError(400, "User does not exist");
+    }
+
+    const isPassCorrect = await user.isPassCorrect(password);
+
+    if (!isPassCorrect) {
+        throw new ApiError(400, "Password is incorrect");
+    }
+
+    const { accessToken, refreshToken } = await generateAccessAndRefreshToken(
+        user._id,
+    );
+
+    const loggedInUser = await User.findById(user._id).select(
+        "-password -refreshToken -emailVerificationToken -emailVerificatonExpiry",
+    );
+
+    return res
+        .status(200)
+        .cookie("accessToken", accessToken, { httpOnly: true, secure: true })
+        .cookie("refreshToken", refreshToken, { httpOnly: true, secure: true })
+        .json(
+            new ApiResponse(
+                200,
+                {
+                    user: loggedInUser,
+                    accessToken,
+                    refreshToken,
+                },
+                "User Logged In Successfully",
+            ),
+        );
+});
+
+export { registerUser, login };
