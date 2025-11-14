@@ -17,6 +17,7 @@ app.use(
         credentials: true,
         methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Authorization", "Content-Type"],
+        credentials: true,
     }),
 );
 

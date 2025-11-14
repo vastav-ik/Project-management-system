@@ -41,4 +41,42 @@ const userLoginValidator = () => {
     ];
 };
 
-export { userRegisterValidator, userLoginValidator };
+const userChangeCredentialsValidator = () => {
+    return [
+        body("currentpassword")
+            .trim()
+            .notEmpty()
+            .withMessage("Password is required")
+            .isLength({ min: 6, max: 20 })
+            .withMessage("Password must be between 6 and 20 characters"),
+    ];
+};
+
+const userForgotPasswordValidator = () => {
+    return [
+        body("email")
+            .trim()
+            .notEmpty()
+            .withMessage("Email is required")
+            .isEmail()
+            .withMessage("Email is invalid"),
+    ];
+};
+
+const userResetPasswordValidator = () => {
+    return [
+        body("newpassword")
+            .trim()
+            .notEmpty()
+            .withMessage("Password is required")
+            .isLength({ min: 6, max: 20 })
+            .withMessage("Password must be between 6 and 20 characters"),
+    ];
+};
+export {
+    userRegisterValidator,
+    userLoginValidator,
+    userChangeCredentialsValidator,
+    userForgotPasswordValidator,
+    userResetPasswordValidator,
+};
